@@ -73,6 +73,7 @@ let bladePickups = [];
 let particles = [];
 let medkits = [];
 let medkitSpawnTimer = 0;
+let bladePickupSpawnTimer = 0;
 
 let elapsed = 0;
 let kills = 0;
@@ -191,8 +192,10 @@ function resetGame() {
     enemies = [];
     knives = [];
     particles = [];
+    bladePickups = [];
     medkits = [];
     medkitSpawnTimer = random(15, 35);
+    bladePickupSpawnTimer = random(5, 10);
 
     elapsed = 0;
     kills = 0;
@@ -348,7 +351,14 @@ function spawnBladePickup() {
     bladePickups.push({
         x: random (30, worldWidth - 30),
         y: random(30, worldHeight - 30),
+        angle: random(0, Math.PI*2),
     });
+}
+
+function updateBladePickups(dt) {
+    for (const blade of bladePickups) {
+        blade.angle += dt * 1.8;
+    }
 }
 
 function spawnMedkit(){
@@ -404,6 +414,7 @@ function createParticles(x, y, amount = 7, color = "#ff5687") {
         });
     }
 }  
+
 // hamara update hoga idhar
 
 function updatePlayer(dt) {
@@ -434,6 +445,23 @@ function updatePlayer(dt) {
         player.radius,
         Math.min(worldHeight - player.radius, player.y)
     );
+
+    for (let i = bladePickups.length - 1; i >=0; i--) {
+        const pickup = bladePickups[i];
+
+        if (distance(player, pickup) < player.radius + 17) {
+            knives.push ({
+                angle: random(0, Math.PI * 2),
+                radius: 42,
+                damage: 1,
+                hitCooldowns: new Map()
+            });
+
+            bladePickups.splice(i, 1);
+            showToast("+1 Blade");
+            playsound(760, 0.08);
+        }
+    }
 }
 
 function updateCamera() {
@@ -454,8 +482,11 @@ function updateCamera() {
 // chaku
 
 function updateKnives(dt) {
-    for ( const knife of knives) {
-        knife.angle += dt * 2.8;
+   knives[0].angle += dt * 2.8;
+
+   for (let i = 0; i < knives.length; i++) {
+    const knife = knives[i];
+    knife.angle = knives[0].angle + (Math.PI*2*i) / knives.length;
         
         knife.x = player.x + Math.cos(knife.angle) * knife.radius;
         knife.y = player.y + Math.sin(knife.angle) * knife.radius;
@@ -606,6 +637,14 @@ function update(dt) {
         spawnTimer= Math.max(0.35, 1.3 - elapsed * 0.008);
     }
 
+bladePickupSpawnTimer -= dt;
+
+if (bladePickupSpawnTimer <= 0) {
+    spawnBladePickup();
+    bladePickupSpawnTimer = random(5, 10);
+}
+    
+    updateBladePickups(dt);
     updatePlayer(dt);
     updateCamera();
     updateKnives(dt);
@@ -739,6 +778,30 @@ function drawMedKits() {
     }
 }
 
+function drawBladePickups() {
+    for (const blade of bladePickups) {
+        ctx.save();
+        ctx.translate(blade.x, blade.y);
+
+        ctx.beginPath();
+        ctx.arc(0, 0, 17, 0, Math.PI*2);
+        ctx.fillStyle = "rgba(255, 209, 102, 0.15)";
+        ctx.fill();
+
+        ctx.shadowColor = "#ffd166";
+        ctx.shadowBlur = 16;
+        ctx.strokeStyle = "#ffd166";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.rotate(blade.angle);
+        ctx.fillStyle = "#fff1c1";
+        ctx.fillRect(-3, -12, 6 , 24);
+
+        ctx.restore();
+    }
+}
+
 function render() {
     ctx.save();
     ctx.translate(-cameraX, -cameraY);
@@ -752,6 +815,7 @@ function render() {
         drawPlayer();
     }
     drawMedKits();
+    drawBladePickups();
     ctx.restore();
 }
 
