@@ -20,6 +20,8 @@ const gameOverOverlay = document.getElementById("gameOverOverlay");
 
 
 const healthFill = document.getElementById("healthFill");
+const staminaDisplay = document.getElementById("staminaDisplay");
+const staminaFill = document.getElementById("staminaFill");
 const healthValue = document.getElementById("healthValue");
 const knifeCount= document.getElementById("knifeCount");
 const survivalTime = document.getElementById("survivalTime");
@@ -33,12 +35,13 @@ const toast = document.getElementById("toast");
 // idea 2 : will add a feature of shooting knife to enemies who are at a distance by mouse click on them 
 
 
-const ARENA_SCALE = Math.sqrt(10);
+const ARENA_SCALE = Math.sqrt(100);
 
 let worldWidth = 0;
 let worldHeight = 0;
 let cameraX = 0;
 let cameraY = 0;
+let cameraZoom = 1;
 
 let width = 0;
 let height = 0;
@@ -178,13 +181,19 @@ soundButton.addEventListener("click", () => {
 // new game ke liye 
 
 function resetGame() {
+    
+    cameraZoom = 1;
+
     player = {
         x: worldWidth / 2,
         y: worldHeight / 2,
         radius: 12,
         speed: 220,
         health: 100,
-        maxHealth: 100
+        maxHealth: 100,
+        stamina: 5,
+        sprintLocked: false,
+        maxStamina: 5,
     };
 
     updateCamera();
@@ -303,7 +312,12 @@ window.addEventListener("keydown", event => {
 });
 
 window.addEventListener("keyup", event => {
-    keys.delete(event.key.toLowerCase());
+    const key = event.key.toLowerCase();
+    keys.delete(key);
+
+    if (key === "shift" && player) {
+        player.sprintLocked = false;
+    }
 });
 
 window.addEventListener("blur", () => {
@@ -433,8 +447,39 @@ function updatePlayer(dt) {
         dy /= length;
     }
 
-    player.x += dx * player.speed * dt;
-    player.y += dy * player.speed * dt;
+    const isMoving = length > 0;
+    const shiftHeld = keys.has("shift");
+    const isSprinting = shiftHeld && isMoving && player.stamina >0 && !player.sprintLocked;
+    player.isSprinting = isSprinting;
+
+    if (player.sprintLocked) {
+        player.stamina = Math.min(
+            player.maxStamina,
+            player.stamina + dt * 0.5
+        );
+    } else if (isSprinting){
+        player.stamina = Math.max(0, player.stamina -dt);
+
+        if (player.stamina === 0){
+            player.sprintLocked = true;
+        }
+    } else if (!shiftHeld){
+        player.stamina = Math.min(
+            player.maxStamina,
+            player.stamina + dt * 0.5
+        );
+    }
+
+    const targetZoom = isSprinting ? 0.82 : 1;
+    cameraZoom += (targetZoom - cameraZoom) * Math.min(1, dt*5);
+
+
+    const moveSpeed = isSprinting
+    ? player.speed * 1.9
+    : player.speed;
+
+    player.x += dx * moveSpeed * dt;
+    player.y += dy * moveSpeed * dt;
     
     player.x = Math.max(
         player.radius,
@@ -467,14 +512,17 @@ function updatePlayer(dt) {
 function updateCamera() {
     if (!player) return;
 
+    const viewWidth = width / cameraZoom;
+    const viewHeight = height/cameraZoom;
+
     cameraX = Math.max(
         0,
-        Math.min(worldWidth -width, player.x - width / 2)
+        Math.min(worldWidth -viewWidth, player.x - viewWidth / 2)
     );
 
     cameraY = Math.max(
         0,
-        Math.min(worldHeight - height, player.y - height /2)
+        Math.min(worldHeight - viewHeight, player.y - viewHeight /2)
     );
 }
 
@@ -622,6 +670,28 @@ function updateHUD() {
     knifeCount.textContent = knives.length;
     survivalTime.textContent = formatTime(elapsed);
     killCount.textContent = kills;
+
+    const staminaPercent = Math.max(
+        0,
+        Math.min(1, player.stamina / player.maxStamina)
+    );
+
+    staminaFill.style.strokeDashoffset = `${64 * ( 1 - staminaPercent)}`;
+
+    const staminaScreenX = (player.x - cameraX) * cameraZoom;
+    const staminaScreenY = (player.y - cameraY) * cameraZoom;
+
+    const staminaOffset = 12 + 42 + 12 ;
+
+    staminaDisplay.style.left = `${staminaScreenX + staminaOffset * cameraZoom}px`;
+    staminaDisplay.style.top = `${staminaScreenY -30 * cameraZoom}px`;
+
+    const showStamina = 
+    player.isSprinting ||
+    player.sprintLocked ||
+    player.stamina < player.maxStamina;
+
+    staminaDisplay.classList.toggle("visible", showStamina);
 }
 
 // game update
@@ -804,6 +874,7 @@ function drawBladePickups() {
 
 function render() {
     ctx.save();
+    ctx.scale(cameraZoom, cameraZoom);
     ctx.translate(-cameraX, -cameraY);
 
     drawArena();

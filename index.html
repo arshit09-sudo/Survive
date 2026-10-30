@@ -40,13 +40,20 @@
                 <span class="hud-label">TIME</span>
                 <span class="hud-value" id="survivalTime">00:00</span>
             </div>
-            ,<div class="hud-card">
+            <div class="hud-card">
                 <span class="hud-label">KILLS</span>
                 <span class="hud-value" id="killCount">0</span>
             </div>
             <button class="pause-button" id="pauseButton" type="button" aria-label="pausegame">
                 <span></span><span></span>
             </button>
+        </div>
+
+        <div class="stamina-display" id="staminaDisplay" aria-label="Stamina">
+            <svg class="stamina-arc" viewBox="0 0 48 60" aria-hidden="true">
+                <path class="stamina-track" d="M 17 4 C 40 11 40 49, 17 56"></path>
+                <path class="stamina-fill" id="staminaFill" d="M 17  4 C 40 11, 40 49, 17 56"></path>
+            </svg>
         </div>
 
       <section class="overlay" id="menuOverlay">
