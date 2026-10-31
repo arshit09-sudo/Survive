@@ -33,6 +33,7 @@ const toast = document.getElementById("toast");
 
 // idea : will add a drop that will boost knife rotating speed
 // idea 2 : will add a feature of shooting knife to enemies who are at a distance by mouse click on them 
+// idea 3 : periodically there will come a boss enemy and it will drop a lot loot when defeated 
 
 
 const ARENA_SCALE = Math.sqrt(100);
@@ -349,12 +350,22 @@ function spawnEnemy(){
  }
 
 
+ const isTier2 = 
+ knives.length >= 5 && Math.random() < Math.min(0.25 + (knives.length - 5) * 0.08, 0.75);
+
+ const tier = isTier2 ? 2 :1;
+ const enemyKnifeCount = isTier2 ? Math.floor(random(1,4)) : 0;
+
  enemies.push({
     x,
     y,
-    radius: random(9, 14),
-    speed: random(42, 68) + Math.min(elapsed * 0.35, 35),
-    health: 2,
+    tier,
+    knives: enemyKnifeCount,
+    knifeAngle: random(0, Math.PI * 2),
+    radius: tier === 2 ? random(12, 16) : random(9, 14),
+    speed: (tier === 2 ? random(58, 78) : random(42,68))
+    + Math.min(elapsed * 0.35, 35),
+    health: tier === 2 ? 4 : 2,
     attackCooldown: 0
  });
 }
@@ -607,6 +618,9 @@ function updateEnemies(dt) {
     damageCooldown = Math.max(0, damageCooldown - dt);
 
     for (const enemy of enemies) {
+        if (enemy.tier === 2) {
+            enemy.knifeAngle += dt * 2;
+        }
         const dx = player.x - enemy.x;
         const dy = player.y - enemy.y;
         const length = Math.hypot(dx, dy) || 1;
@@ -793,13 +807,38 @@ function drawEnemies(){
     for (const enemy of enemies) {
         ctx.save();
 
-        ctx.shadowColor = "#ff5687";
-        ctx.shadowBlur = 14;
+        const isTier2 = enemy.tier === 2;
 
-        ctx.fillStyle = "#4b102b";
+        ctx.shadowColor = isTier2 ? "#b86bff" : "#ff5687";
+        ctx.shadowBlur = isTier2 ? 20 : 14;
+
+        ctx.fillStyle = isTier2 ? "#35164f" : "#4b102b";
+
         ctx.beginPath();
         ctx.arc(enemy.x, enemy.y, enemy.radius, 0, Math.PI * 2);
         ctx.fill();
+
+        if (isTier2) {
+           for (let i = 0; i < enemy.knives; i++) {
+            const angle =
+            enemy.knifeAngle + (Math.PI * 2 * i) / enemy.knives;
+
+            const orbitRadius = enemy.radius + 13;
+            const knifeX = enemy.x + Math.cos(angle) * orbitRadius;
+            const knifeY = enemy.y + Math.sin(angle) *  orbitRadius;
+
+            ctx.save();
+            ctx.translate(knifeX, knifeY);
+            ctx.rotate(angle + Math.PI / 1.75);
+
+            ctx.shadowColor = "#c98aff";
+            ctx.shadowBlur = 10;
+            ctx.fillStyle = "#eed9ff";
+            ctx.fillRect(-2, -8, 4, 16);
+
+            ctx.restore();
+           }
+        }
         
         ctx.restore();
     }
