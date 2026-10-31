@@ -371,7 +371,7 @@ function spawnEnemy(){
 }
 
 function spawnBladePickup() {
-    if (bladePickups.length >= 10) return;
+    if (bladePickups.length >= 100) return;
 
     bladePickups.push({
         x: random (30, worldWidth - 30),
@@ -387,7 +387,7 @@ function updateBladePickups(dt) {
 }
 
 function spawnMedkit(){
-    if (medkits.length >= 3) return;
+    if (medkits.length >= 30) return;
 
     medkits.push({
         x: random(30, worldWidth - 30),
@@ -628,9 +628,41 @@ function updateEnemies(dt) {
         enemy.x += (dx / length) * enemy.speed * dt;
         enemy.y += (dy / length) * enemy.speed * dt;
 
+        let touchingEnemyBlade = false;
+
+        if (enemy.tier === 2) {
+            for (let i = 0; i < enemy.knives; i++) {
+                const angle = enemy.knifeAngle + (Math.PI * 2 * i) / enemy.knives;
+                
+                const orbitRadius = enemy.radius +18;
+                const knifeX = enemy.x + Math.cos(angle) * orbitRadius;
+                const knifeY = enemy.y + Math.sin(angle) * orbitRadius;
+                const bladeAngle = angle + Math.PI / 1.75;
+
+                const startX = knifeX + Math.sin(bladeAngle)*11;
+                const startY = knifeY - Math.cos(bladeAngle)*11;
+                const endX = knifeX - Math.sin(bladeAngle)*11;
+                const endY = knifeY + Math.cos(bladeAngle)*11;
+
+                if (
+                    distanceToSegment(
+                        player.x,
+                        player.y,
+                        startX,
+                        startY,
+                        endX,
+                        endY,
+                    ) < player.radius + 3
+                ) {
+                    touchingEnemyBlade = true;
+                    break;
+                }
+            }
+        }
+
         if (
-            distance(player, enemy) <
-            player.radius + enemy.radius
+            touchingEnemyBlade || 
+            distance(player, enemy) < player.radius + enemy.radius
         ){
             if (damageCooldown <= 0) {
                 player.health -= 12;
@@ -815,15 +847,39 @@ function drawEnemies(){
         ctx.fillStyle = isTier2 ? "#35164f" : "#4b102b";
 
         ctx.beginPath();
-        ctx.arc(enemy.x, enemy.y, enemy.radius, 0, Math.PI * 2);
+        
+        if (isTier2) {
+            for (let i = 0; i < 6; i++) {
+                const angle = -Math.PI / 2 + (Math.PI * 2 * i) / 6;
+                const pointX = enemy.x + Math.cos(angle) * enemy.radius;
+                const pointY = enemy.y + Math.sin(angle) * enemy.radius;
+
+                if (i === 0) {
+                    ctx.moveTo(pointX, pointY);
+                } else {
+                    ctx.lineTo(pointX, pointY);
+                }
+            }
+
+            ctx.closePath();
+        }else {
+            ctx.arc(enemy.x, enemy.y, enemy.radius, 0, Math.PI * 2);
+        }
+
         ctx.fill();
+
+        if (isTier2) {
+            ctx.strokeStyle = "#d7b3ff";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
 
         if (isTier2) {
            for (let i = 0; i < enemy.knives; i++) {
             const angle =
             enemy.knifeAngle + (Math.PI * 2 * i) / enemy.knives;
 
-            const orbitRadius = enemy.radius + 13;
+            const orbitRadius = enemy.radius + 18;
             const knifeX = enemy.x + Math.cos(angle) * orbitRadius;
             const knifeY = enemy.y + Math.sin(angle) *  orbitRadius;
 
@@ -834,7 +890,7 @@ function drawEnemies(){
             ctx.shadowColor = "#c98aff";
             ctx.shadowBlur = 10;
             ctx.fillStyle = "#eed9ff";
-            ctx.fillRect(-2, -8, 4, 16);
+            ctx.fillRect(-3, -11, 6, 22);
 
             ctx.restore();
            }
