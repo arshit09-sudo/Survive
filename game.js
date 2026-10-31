@@ -83,7 +83,7 @@ let elapsed = 0;
 let kills = 0;
 let spawnTimer = 0;
 let damageCooldown = 0;
-
+let highestKnifeCount = 3;
 let soundEnabled = true;
 let audioContext = null;
 let bestSeconds = 0;
@@ -120,6 +120,42 @@ function distanceToSegment(pointX, pointY, startX, startY, endX, endY){
     const closestY = startY + projection * segmentY;
     return Math.hypot(pointX - closestX, pointY - closestY);
 }
+
+function bladeSegmentTouch(
+    ax, ay, bx, by, 
+    cx, cy, dx, dy, 
+    gap
+) {
+    const firstX = bx - ax;
+    const firstY = by - ay;
+    const secondX = dx - cx;
+    const secondY = dy - cy;
+    const denominator = firstX * secondY - firstY * secondX;
+
+    if (Math.abs(denominator) > 0.00001) {
+        const offsetX = cx - ax;
+        const offsetY = cy - ay;
+
+        const firstPosition = 
+        (offsetX*secondY - offsetY*secondX) / denominator;
+        const secondPosition = 
+        (offsetX*firstY - offsetY*firstX) / denominator;
+
+        if (
+            firstPosition >= 0 && firstPosition <= 1 &&
+            secondPosition >= 0 && secondPosition <= 1
+        ) {
+            return true;
+        }
+    }
+    return (
+        distanceToSegment(ax, ay, cx, cy, dx, dy) <= gap ||
+        distanceToSegment(bx, by, cx, cy, dx, dy) <= gap ||
+        distanceToSegment(cx, cy, ax, ay, bx, by) <= gap ||
+        distanceToSegment(dx, dy, ax, ay, bx, by) <= gap
+    );
+}
+
 function formatTime(seconds) {
     const total = Math.floor(seconds);
     const minutes = Math.floor(total / 60);
@@ -184,6 +220,7 @@ soundButton.addEventListener("click", () => {
 function resetGame() {
     
     cameraZoom = 1;
+    highestKnifeCount = knives.length;
 
     player = {
         x: worldWidth / 2,
@@ -350,8 +387,19 @@ function spawnEnemy(){
  }
 
 
+ const tier2Unlocked = highestKnifeCount >=5;
+ const tier1Alive = enemies.filter(enemy => enemy.tier === 1).length;
+ const forceTier2 = tier2Unlocked && tier1Alive >=30;
+
  const isTier2 = 
- knives.length >= 5 && Math.random() < Math.min(0.25 + (knives.length - 5) * 0.08, 0.75);
+      tier2Unlocked && 
+      (
+        forceTier2 ||
+        Math.random() < Math.min(
+            0.25 + (highestKnifeCount - 5)* 0.08,
+            0.75
+        )
+      );
 
  const tier = isTier2 ? 2 :1;
  const enemyKnifeCount = isTier2 ? Math.floor(random(1,4)) : 0;
@@ -513,6 +561,8 @@ function updatePlayer(dt) {
                 hitCooldowns: new Map()
             });
 
+            highestKnifeCount = Math.max(highestKnifeCount, knives.length);
+
             bladePickups.splice(i, 1);
             showToast("+1 Blade");
             playsound(760, 0.08);
@@ -541,6 +591,9 @@ function updateCamera() {
 // chaku
 
 function updateKnives(dt) {
+
+    if (knives.length === 0) return;
+
    knives[0].angle += dt * 2.8;
 
    for (let i = 0; i < knives.length; i++) {
@@ -567,6 +620,59 @@ function updateKnives(dt) {
                 knife.hitCooldowns.set(id, cooldown - dt);
                 continue;
             }
+
+let clashOccured = false;
+
+if (enemy.tier === 2 && enemy.knives > 0) {
+    for (let j = 0; j < enemy.knives; j++) {
+        const enemyAngle = 
+        enemy.knifeAngle + (Math.PI*2*j) / enemy.knives;
+
+        const orbitRadius = enemy.radius +18;
+        const enemyKnifeX = 
+        enemy.x + Math.cos(enemyAngle)* orbitRadius;
+        const enemyKnifeY = 
+        enemy.y + Math.sin(enemyAngle) * orbitRadius;
+        const bladeAngle = enemyAngle + Math.PI / 1.75;
+
+        const enemyStartX =
+        enemyKnifeX + Math.sin(bladeAngle) * 11;
+        const enemyStartY =
+        enemyKnifeY - Math.cos(bladeAngle)*11;
+        const enemyEndX = 
+        enemyKnifeX - Math.sin(bladeAngle)*11;
+        const enemyEndY =
+        enemyKnifeY + Math.cos(bladeAngle) *11;
+
+        if (
+            bladeSegmentTouch(
+                startX, StartY, endX, endY,
+                enemyStartX, enemyStartY,
+                enemyEndX, enemyEndY,
+                6
+            )
+        ) {
+            enemy.knives--;
+            knife.clashStrength--;
+            knife.hitCooldowns.set(id, 0.3);
+            clashOccured = true;
+
+            createParticles(enemyKnifeX, enemyKnifeY, 5, "#c98aff");
+            playsound(330, 0.04);
+
+            if (knife.clashStrength <= 0) {
+                knife.broken = true;
+                createParticles(knife.x, knife.y, 7, "#55f1e2");
+            }
+            break;
+        }
+    }
+}
+if (clashOccured) {
+    if (knife.broken) break;
+    continue;
+}
+
 // chaku ki collision ka radius
           if ( 
             enemy.health > 0 &&
@@ -601,6 +707,7 @@ function updateKnives(dt) {
         }
     }
 
+    knives = knives.filter(knife => !knife.broken);
     enemies = enemies.filter(enemy => enemy.health > 0);
 
     for (const knife of knives) {
