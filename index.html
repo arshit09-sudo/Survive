@@ -7,8 +7,8 @@
     <title>SURVIVE — Arena Survival </title>
 
     <link rel="stylesheet" href="style.css">
-    
-<script src="game.js" defer></script>
+    <script src="supabase-config.js" defer></script>
+    <script src="game.js" defer></script>
 
 </head>
 <body>
@@ -19,8 +19,9 @@
         <button class="sound-toggle" id="soundButton" aria-pressed="true">SOUND: ON</button>
     </header>
 
-    <section class="game-stage" aria-label="Game area">
+    <section class="game-stage" id="gameStage" aria-label="Game area">
         <canvas id="gameCanvas" aria-label="SURVIVE game canvas"></canvas>
+        <canvas class="mini-map" id="miniMap" width="200" height="130" aria-label="Arena map"></canvas>
 
         <div class="hud" id="hud" aria-label="polite">
         <div class="hud-card health-card">
@@ -44,6 +45,15 @@
                 <span class="hud-label">KILLS</span>
                 <span class="hud-value" id="killCount">0</span>
             </div>
+            <div class="hud-card wave-card">
+                <span class="hud-label">WAVE</span>
+                <span class="hud-value" id="waveCount">1</span>
+            </div>
+            <div class="buff-status" id="buffStatus" aria-live="polite"></div>
+            <div class="run-progress" aria-label="Run level progress">
+                <span id="runLevel">LEVEL 1</span>
+                <div class="run-progress-track"><div id="runXpFill"></div></div>
+            </div>
             <button class="pause-button" id="pauseButton" type="button" aria-label="pausegame">
                 <span></span><span></span>
             </button>
@@ -56,10 +66,48 @@
             </svg>
         </div>
 
+        <div class="boss-health hidden" id="bossHealth">
+            <div class="boss-health-title"><span>ARENA CHAMPION</span><span id="bossHealthValue">100%</span></div>
+            <div class="boss-health-track"><div id="bossHealthFill"></div></div>
+        </div>
+
+        <div class="move-stick" id="moveStick" aria-label="Move joystick">
+            <div class="move-stick-ring"><div class="move-stick-knob" id="moveStickKnob"></div></div>
+        </div>
+
+        <div class="attack-controls" aria-label="Combat controls">
+            <button class="combat-button normal-attack" id="normalAttackButton" type="button">ATTACK <span>F</span></button>
+            <button class="combat-button charge-attack" id="chargeAttackButton" type="button">CHARGE <span>E · HOLD</span></button>
+            <button class="combat-button special-attack" id="specialAttackButton" type="button">RICOCHET <span>Q</span></button>
+        </div>
+
+        <section class="overlay hidden" id="upgradeOverlay" aria-label="Choose an upgrade">
+            <div class="overlay-panel compact-panel upgrade-panel">
+                <p class="eyebrow">RUN LEVEL UP</p>
+                <h2>CHOOSE YOUR EDGE<span>.</span></h2>
+                <p class="intro-copy">The swarm grows stronger. Pick one upgrade for this run.</p>
+                <div class="upgrade-choices" id="upgradeChoices"></div>
+            </div>
+        </section>
+
       <section class="overlay" id="menuOverlay">
         <div class="overlay-panel">
+            <p class="eyebrow">CHOOSE YOUR STARTING KIT</p>
+            <p class="intro-copy">Pick a survival style. Your blades are limited ammunition.</p>
+            <div class="mode-picker" aria-label="Choose game mode">
+                <button class="mode-choice selected" id="offlineModeButton" type="button">SINGLE PLAYER <small>OFFLINE</small></button>
+                <button class="mode-choice" id="multiplayerModeButton" type="button">MULTIPLAYER DUEL <small>ONLINE</small></button>
+            </div>
+            <p class="mode-note" id="modeNote">Offline survival is ready. Online matchmaking needs a configured Supabase project.</p>
+            <div class="kit-picker" id="stylePicker" aria-label="Choose a starting kit">
+                <button class="kit-choice selected" data-style="runner" type="button">RUNNER <small>FAST</small></button>
+                <button class="kit-choice" data-style="warden" type="button">WARDEN <small>TOUGH</small></button>
+                <button class="kit-choice" data-style="scavenger" type="button">SCAVENGER <small>5 BLADES</small></button>
+            </div>
+            <label class="player-name-label" for="playerName">SURVIVOR NAME</label>
+            <input class="player-name-input" id="playerName" maxlength="20" value="Survivor" autocomplete="nickname">
             <p class="intro-copy">
-                keep moving. collect knives. Outlast the swarm.
+                Move, aim, and fight. Collect blades. Outlast the swarm.
             </p>
             <div class="control-hint">
                 <span class="keycap">W</span>
@@ -76,10 +124,28 @@
 
                 <span class="control-caption">TO MOVE</span>
             </div>
+            <p class="control-copy">AIM: MOUSE / TAP · THROW: F / BUTTON · HOLD E: HEAVY THROW · Q: RICOCHET</p>
+            <p class="touch-instructions"><strong>PHONE / TABLET:</strong> Move with the left joystick. Tap the arena to aim and throw a blade. ATTACK throws one orbit blade, hold CHARGE to throw one farther and harder, and RICOCHET throws one blade that seeks more enemies. Every throw removes one orbit blade. Pick up loose blades to reload. Pause at top right.</p>
+            <details class="how-to-play">
+                <summary>HOW TO PLAY</summary>
+                <div>
+                    <p>Keep moving, aim where you want to throw, and let your orbiting blades cut down threats. Enemy blades can clash with yours, so dodge duellists instead of standing still. Kills earn run experience and unlock upgrades.</p>
+                    <p>Collect loose blades to refill your orbit. Defeat enemies to earn run experience, then choose an upgrade. Every 30 seconds the swarm gets tougher; champions arrive on later waves.</p>
+                    <p>Your orbit blades are also your ammo. F or ATTACK spends one blade. Hold E / CHARGE to send one harder blade through multiple targets. Q / RICOCHET spends one blade on a seeking volley. When your orbit is empty, you cannot throw; hunt for floor drops and enemy drops to reload.</p>
+                    <p>Every six experience points from kills offers three run upgrades. Enemy groups grow with each wave, and later waves bring champions. Keep moving, preserve blades when you can, and use ricochets on clusters.</p>
+                    <p><strong>Desktop:</strong> WASD / arrows move, mouse aims, F throws, hold E charges, Q ricochets, P / Esc pauses.</p>
+                    <p><strong>Touch:</strong> Left joystick moves. Tap the arena to aim and throw. The right buttons throw, charge while held, and ricochet. Each one spends a blade. Pause or resume with the top-right pause button.</p>
+                </div>
+            </details>
             <button class="primary-button" id="startButton" type="button">START SURVIVING
                 <span>→</span>
             </button>
             <p class="best-time">BEST TIME <strong id="bestTime">00:00</strong></p>
+            <p class="cloud-status" id="cloudStatus">LOCAL SAVE</p>
+            <div class="leaderboard-box">
+                <p class="eyebrow">BEST SURVIVORS</p>
+                <ol id="leaderboardList"><li>Connect Supabase to share scores</li></ol>
+            </div>
         </div>
       </section>
 
