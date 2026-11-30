@@ -672,7 +672,7 @@ button {
     z-index: 3;
     right: max(18px, env(safe-area-inset-right));
     bottom: calc(max(18px, env(safe-area-inset-bottom)) + 82px);
-    display: none;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 7px;
@@ -700,10 +700,6 @@ button {
     border-color: var(--cyan);
     background: rgba(30, 125, 131, 0.78);
     box-shadow: 0 0 18px rgba(85, 241, 226, 0.28);
-}
-
-@media (pointer: coarse) {
-    .touch-sprint-button { display: inline-flex; }
 }
 
 .move-stick-ring {
