@@ -14,6 +14,7 @@ const restartButton = document.getElementById("restartButton");
 const pauseRestartButton = document.getElementById("pauseRestartButton");
 const mainMenuButton = document.getElementById("mainMenuButton");
 const soundButton = document.getElementById("soundButton");
+const musicButton = document.getElementById("musicButton");
 
 
 const menuOverlay = document.getElementById("menuOverlay");
@@ -70,14 +71,7 @@ SPRITES.zombie.src = "assets/enemy-zombie.png";
 SPRITES.robot.src = "assets/enemy-robot.png";
 SPRITES.knife.src = "assets/knife.png";
 
-const SFX = {
-    throw: new Audio("assets/audio/blade-throw.ogg"),
-    hit: new Audio("assets/audio/blade-hit.ogg"),
-    clash: new Audio("assets/audio/blade-clash.ogg"),
-    pickup: new Audio("assets/audio/pickup.ogg")
-};
-for (const sound of Object.values(SFX)) sound.preload = "auto";
-const SFX_COOLDOWN_MS = { throw: 90, hit: 110, clash: 150, pickup: 100 };
+const SFX_COOLDOWN_MS = { throw: 90, charge: 120, hit: 100, clash: 180, pickup: 130, enemyDown: 110, damage: 350 };
 const sfxLastPlayed = Object.create(null);
 
 // idea : will add a drop that will boost knife rotating speed
@@ -140,6 +134,8 @@ let bladePickupSpawnTimer = 0;
 
 let elapsed = 0;
 let kills = 0;
+let killStreak = 0;
+let killStreakTimer = 0;
 let spawnTimer = 0;
 let damageCooldown = 0;
 let currentWave = 1;
@@ -162,7 +158,13 @@ let normalAttackCooldown = 0;
 let specialCooldown = 0;
 let bossWaveNumber = 0;
 let soundEnabled = true;
+let musicEnabled = true;
 let audioContext = null;
+let musicMaster = null;
+let musicTimer = null;
+let musicStep = 0;
+let nextMusicStepAt = 0;
+let musicDuck = 1;
 let bestSeconds = 0;
 let bestKills = 0;
 let supabaseClient = null;
@@ -175,10 +177,18 @@ try {
     if (KITS[savedStyle]) selectedStyle = savedStyle;
     const savedName = localStorage.getItem("survivePlayerName");
     if (savedName) playerNameInput.value = savedName;
+    const savedSound = localStorage.getItem("surviveSoundEnabled");
+    if (savedSound !== null) soundEnabled = savedSound === "true";
+    const savedMusic = localStorage.getItem("surviveMusicEnabled");
+    if (savedMusic !== null) musicEnabled = savedMusic === "true";
 } catch {
     bestSeconds = 0;
 }
 bestTime.textContent = formatTime(bestSeconds);
+soundButton.textContent = soundEnabled ? "SFX: ON" : "SFX: OFF";
+soundButton.setAttribute("aria-pressed", String(soundEnabled));
+musicButton.textContent = musicEnabled ? "MUSIC: ON" : "MUSIC: OFF";
+musicButton.setAttribute("aria-pressed", String(musicEnabled));
 
 function setCombatStyle(style) {
     if (!KITS[style]) return;
@@ -311,57 +321,166 @@ function showToast(message) {
     }
 }
 
-// will continue audio from here v
+function getAudioContext() {
+    audioContext ??= new (window.AudioContext || window.webkitAudioContext)();
+    if (audioContext.state === "suspended") audioContext.resume();
+    return audioContext;
+}
 
-function playsound(frequency = 440 , duration = 0.06) {
+function playTone(startHz, endHz, duration, volume, type = "sine", lowpass = 1600, delay = 0) {
     if (!soundEnabled) return;
-
-    try{
-        audioContext ??= new AudioContext();
-        
-        if (audioContext.state === "suspended"){
-            audioContext.resume();
-        }
-        const oscillator = audioContext.createOscillator();
-        const gain = audioContext.createGain();
-
-        oscillator.type = "sine";
-        oscillator.frequency.value = frequency;
-
-        gain.gain.setValueAtTime(0.045, audioContext.currentTime);
-        gain.gain.exponentialRampToValueAtTime(
-            0.001,
-            audioContext.currentTime + duration
-        );
-
-        oscillator.connect(gain);
-        gain.connect(audioContext.destination);
-        oscillator.start();
-        oscillator.stop(audioContext.currentTime + duration);
+    try {
+        const audio = getAudioContext();
+        const start = audio.currentTime + delay;
+        const oscillator = audio.createOscillator();
+        const filter = audio.createBiquadFilter();
+        const gain = audio.createGain();
+        oscillator.type = type;
+        oscillator.frequency.setValueAtTime(Math.max(1, startHz), start);
+        oscillator.frequency.exponentialRampToValueAtTime(Math.max(1, endHz), start + duration);
+        filter.type = "lowpass";
+        filter.frequency.setValueAtTime(lowpass, start);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume), start + Math.min(0.018, duration * 0.22));
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+        oscillator.connect(filter);
+        filter.connect(gain);
+        gain.connect(audio.destination);
+        oscillator.start(start);
+        oscillator.stop(start + duration + 0.02);
     } catch {
-
+        // Audio is optional; the game still runs if the browser blocks it.
     }
 }
 
-function playSfx(name, volume = 0.5) {
-    if (!soundEnabled || !SFX[name]) return;
+function playSfx(name) {
+    if (!soundEnabled) return;
     const now = performance.now();
-    if (now - (sfxLastPlayed[name] || 0) < (SFX_COOLDOWN_MS[name] || 100)) return;
+    if (now - (sfxLastPlayed[name] || 0) < (SFX_COOLDOWN_MS[name] || 90)) return;
     sfxLastPlayed[name] = now;
-    const sound = SFX[name].cloneNode();
-    sound.volume = volume;
-    sound.play().catch(() => {});
+
+    if (name === "throw") playTone(520, 190, 0.13, 0.014, "triangle", 1300);
+    else if (name === "charge") playTone(170, 480, 0.24, 0.019, "sine", 900);
+    else if (name === "clash") {
+        playTone(610, 360, 0.075, 0.017, "sine", 1500);
+        playTone(910, 540, 0.055, 0.007, "triangle", 1900, 0.012);
+    } else if (name === "ricochet") {
+        playTone(760, 340, 0.14, 0.014, "sine", 1600);
+        playTone(520, 690, 0.12, 0.007, "sine", 1800, 0.065);
+    } else if (name === "hit") playTone(190, 82, 0.095, 0.02, "triangle", 520);
+    else if (name === "pickup" || name === "heal") {
+        playTone(name === "heal" ? 440 : 560, name === "heal" ? 740 : 880, 0.17, 0.016, "sine", 2000);
+        playTone(name === "heal" ? 554 : 740, name === "heal" ? 880 : 1100, 0.2, 0.009, "sine", 2200, 0.075);
+    } else if (name === "upgrade" || name === "wave") {
+        playTone(name === "wave" ? 392 : 523, name === "wave" ? 523 : 659, 0.2, 0.012, "sine", 1700);
+        playTone(name === "wave" ? 494 : 659, name === "wave" ? 659 : 784, 0.24, 0.01, "sine", 2000, 0.11);
+    } else if (name === "damage") playTone(125, 62, 0.18, 0.024, "triangle", 350);
+    else if (name === "boss" || name === "death") playTone(name === "boss" ? 105 : 120, 48, 0.38, 0.024, "triangle", 300);
+    else if (name === "enemyDown") playTone(245, 150, 0.075, 0.008, "sine", 700);
+    else if (name === "ui") playTone(680, 520, 0.055, 0.008, "sine", 1300);
+}
+
+const MUSIC_CHORDS = [
+    { pad: [110, 130.81, 164.81], notes: [440, 523.25, 659.25, 523.25] },
+    { pad: [87.31, 130.81, 174.61], notes: [349.23, 440, 523.25, 440] },
+    { pad: [98, 130.81, 164.81], notes: [392, 493.88, 587.33, 493.88] },
+    { pad: [98, 123.47, 146.83], notes: [392, 493.88, 587.33, 493.88] },
+    { pad: [73.42, 110, 146.83], notes: [293.66, 369.99, 440, 369.99] },
+    { pad: [110, 130.81, 164.81], notes: [440, 523.25, 659.25, 523.25] },
+    { pad: [87.31, 130.81, 174.61], notes: [349.23, 440, 523.25, 440] },
+    { pad: [98, 123.47, 146.83], notes: [392, 493.88, 587.33, 493.88] }
+];
+const MUSIC_BPM = 78;
+const MUSIC_STEP_SECONDS = 60 / MUSIC_BPM / 2;
+
+function scheduleMusicTone(frequency, start, duration, volume, type = "sine", cutoff = 1100) {
+    const oscillator = audioContext.createOscillator();
+    const filter = audioContext.createBiquadFilter();
+    const gain = audioContext.createGain();
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(frequency, start);
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(cutoff, start);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(volume, start + 0.3);
+    gain.gain.setValueAtTime(volume, start + duration * 0.68);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    oscillator.connect(filter);
+    filter.connect(gain);
+    gain.connect(musicMaster);
+    oscillator.start(start);
+    oscillator.stop(start + duration + 0.02);
+}
+
+function tickMusic() {
+    if (!audioContext || !musicMaster) return;
+    if (audioContext.currentTime - nextMusicStepAt > 0.5) {
+        const skippedSteps = Math.floor((audioContext.currentTime - nextMusicStepAt) / MUSIC_STEP_SECONDS);
+        musicStep += skippedSteps;
+        nextMusicStepAt += skippedSteps * MUSIC_STEP_SECONDS;
+    }
+    const lookAhead = audioContext.currentTime + 0.2;
+    while (nextMusicStepAt < lookAhead) {
+        const stepInBar = musicStep % 8;
+        const chord = MUSIC_CHORDS[Math.floor(musicStep / 8) % MUSIC_CHORDS.length];
+        if (musicEnabled) {
+            if (stepInBar === 0) {
+                for (const note of chord.pad) scheduleMusicTone(note, nextMusicStepAt, MUSIC_STEP_SECONDS * 7.7, 0.018, "sine", 720);
+                scheduleMusicTone(chord.pad[0] / 2, nextMusicStepAt, MUSIC_STEP_SECONDS * 3.6, 0.035, "triangle", 230);
+            }
+            if (stepInBar % 2 === 0) {
+                scheduleMusicTone(chord.notes[stepInBar / 2], nextMusicStepAt, 0.46, 0.012, "sine", 1500);
+            }
+        }
+        nextMusicStepAt += MUSIC_STEP_SECONDS;
+        musicStep++;
+    }
+}
+
+function startMusic() {
+    if (!musicEnabled) return;
+    try {
+        const audio = getAudioContext();
+        if (!musicMaster) {
+            musicMaster = audio.createGain();
+            musicMaster.gain.value = 0;
+            musicMaster.connect(audio.destination);
+        }
+    musicMaster.gain.setTargetAtTime(0.32 * musicDuck, audio.currentTime, 0.5);
+        if (musicTimer === null) {
+            musicStep = 0;
+            nextMusicStepAt = audio.currentTime + 0.1;
+            musicTimer = window.setInterval(tickMusic, 100);
+        }
+    } catch {
+        // Music is optional on browsers without Web Audio support.
+    }
+}
+
+function setMusicDuck(amount) {
+    musicDuck = amount;
+    if (musicMaster && audioContext) musicMaster.gain.setTargetAtTime(musicEnabled ? 0.32 * amount : 0, audioContext.currentTime, 0.25);
 }
 
 soundButton.addEventListener("click", () => {
     soundEnabled = !soundEnabled;
+    soundButton.textContent = soundEnabled ? "SFX: ON" : "SFX: OFF";
+    soundButton.setAttribute("aria-pressed", String(soundEnabled));
+    try { localStorage.setItem("surviveSoundEnabled", String(soundEnabled)); } catch {}
+    if (soundEnabled) playSfx("ui");
+});
 
-    soundButton.textContent = soundEnabled
-       ? "SOUND ON"
-       : "SOUND OFF";
-       soundButton.setAttribute("aria-pressed", String(soundEnabled));
-
-       if (soundEnabled) playsound(660);
+musicButton.addEventListener("click", () => {
+    musicEnabled = !musicEnabled;
+    musicButton.textContent = musicEnabled ? "MUSIC: ON" : "MUSIC: OFF";
+    musicButton.setAttribute("aria-pressed", String(musicEnabled));
+    try { localStorage.setItem("surviveMusicEnabled", String(musicEnabled)); } catch {}
+    if (musicEnabled) {
+        if (musicDuck === 0) musicDuck = state === "playing" ? 1 : 0.12;
+        startMusic();
+    } else if (musicMaster && audioContext) {
+        musicMaster.gain.setTargetAtTime(0, audioContext.currentTime, 0.2);
+    }
 });
 
 function loadSupabaseLibrary() {
@@ -415,7 +534,7 @@ async function loadCloudProgress() {
 
     const { data, error } = await supabaseClient
         .from("player_saves")
-        .select("best_time, best_kills, preferred_element, display_name")
+        .select("best_time, best_kills, preferred_kit, display_name")
         .eq("user_id", cloudUserId)
         .maybeSingle();
     if (error) throw error;
@@ -434,8 +553,8 @@ async function loadCloudProgress() {
         } catch {
             // Cloud progress remains available even if local storage is blocked.
         }
-        if (KITS[data.preferred_element]) {
-            setCombatStyle(data.preferred_element);
+        if (KITS[data.preferred_kit]) {
+            setCombatStyle(data.preferred_kit);
         }
         if (data.display_name) playerNameInput.value = data.display_name;
     }
@@ -452,7 +571,7 @@ async function saveCloudProgress() {
         user_id: cloudUserId,
         best_time: Math.floor(bestSeconds),
         best_kills: Math.floor(bestKills),
-        preferred_element: selectedStyle,
+        preferred_kit: selectedStyle,
         display_name: displayName,
         updated_at: new Date().toISOString()
     };
@@ -514,6 +633,16 @@ async function refreshLeaderboard() {
 
 // new game ke liye 
 
+function createOrbitBlade(angle = random(0, Math.PI * 2)) {
+    return {
+        angle,
+        radius: 42,
+        damage: 1,
+        clashStrength: 3,
+        hitCooldowns: new Map()
+    };
+}
+
 function resetGame() {
     const kit = KITS[selectedStyle];
     cameraZoom = 1;
@@ -559,6 +688,8 @@ function resetGame() {
 
     elapsed = 0;
     kills = 0;
+    killStreak = 0;
+    killStreakTimer = 0;
     spawnTimer = 0.8;
     damageCooldown = 0;
     normalAttackCooldown = 0;
@@ -572,13 +703,7 @@ function resetGame() {
     keys.clear();
 
     for (let i = 0; i < kit.blades; i++) {
-        knives.push({
-            angle: (Math.PI * 2 * i) / 3,
-            radius: 42,
-            damage: 1,
-            clashStrength: Math.floor(random(3,5)),
-            hitCooldowns: new Map()
-        });
+        knives.push(createOrbitBlade((Math.PI * 2 * i) / kit.blades));
     }
     updateHUD();
 }
@@ -600,6 +725,9 @@ function startGame() {
     upgradeOverlay.classList.add("hidden");
 
     showToast("SURVIVE");
+    setMusicDuck(1);
+    startMusic();
+    playSfx("ui");
     lastFrame = performance.now();
 }
 
@@ -607,6 +735,7 @@ function pauseGame() {
     if (state !== "playing") return;
 
     state = "paused";
+    setMusicDuck(0.025);
     keys.clear();
     chargeHeld = false;
     chargeProgress = 0;
@@ -619,6 +748,7 @@ function resumeGame() {
     if (state !== "paused") return;
 
     state = "playing";
+    setMusicDuck(1);
     keys.clear();
     pauseOverlay.classList.add("hidden");
     lastFrame = performance.now();
@@ -626,6 +756,7 @@ function resumeGame() {
 
 function returnToMenu() {
     state = "menu";
+    setMusicDuck(0.12);
     keys.clear();
 
     pauseOverlay.classList.add("hidden");
@@ -640,6 +771,7 @@ function endGame() {
 if (state !== "playing") return;
 
 state = "gameover";
+setMusicDuck(0.07);
 
 finalKills.textContent = kills;
 
@@ -660,7 +792,8 @@ gameOverBestTime.textContent = formatTime(bestSeconds);
 
 gameOverOverlay.classList.remove("hidden");
 
-playsound(120, 0.25);
+playSfx("death");
+setMusicDuck(0.07);
     saveCloudProgress();
 }
 
@@ -808,8 +941,7 @@ function fireKnife(charged = false, heldSeconds = 0, special = false) {
     normalAttackCooldown = (charged ? 0.8 : 0.42) * (player.attackRate || 1);
     if (special) specialCooldown = 7;
     showCombatText(startX, startY - 17, "-1 BLADE", "#ffc766", 10);
-    playSfx("throw", charged || special ? 0.68 : 0.42);
-    playsound(special ? 720 : charged ? 620 : 460, charged || special ? 0.1 : 0.045);
+    playSfx(special ? "ricochet" : charged ? "charge" : "throw");
     updateHUD();
     return true;
 }
@@ -903,7 +1035,7 @@ const RUN_UPGRADES = [
     { title: "QUICK DRAW", detail: "Throw blades 18% faster", apply: () => player.attackRate *= 0.82 },
     { title: "HARDENED CORE", detail: "+25 max health, heal 25, and grow larger", apply: () => { player.maxHealth += 25; player.health = Math.min(player.maxHealth, player.health + 25); player.radius += 1.5; } },
     { title: "BLADE MAGNET", detail: "Orbiting blades reach farther from you", apply: () => knives.forEach(knife => knife.radius += 7) },
-    { title: "FIELD CACHE", detail: "Add two blades to your orbit right now", apply: () => { for (let i = 0; i < 2; i++) knives.push({ angle: random(0, Math.PI * 2), radius: 42, damage: 1, clashStrength: 4, hitCooldowns: new Map() }); } },
+    { title: "FIELD CACHE", detail: "Add two fresh blades to your orbit", apply: () => { for (let i = 0; i < 2; i++) knives.push(createOrbitBlade()); } },
     { title: "RICOCHET ROUTE", detail: "Q can chain through two more enemies", apply: () => player.ricochetBounces += 2 },
     { title: "WIDE CLEAVER", detail: "Change blade shape and power up all three throws", apply: () => { player.bladeStyle = "heavy"; player.projectileBonus += 5; knives.forEach(knife => knife.damage += 1); } },
     { title: "PRISM EDGE", detail: "Change blade glow and add damage to every attack", apply: () => { player.bladeColor = "#8de8ff"; player.projectileBonus += 3; knives.forEach(knife => knife.damage += 1); } }
@@ -912,6 +1044,7 @@ const RUN_UPGRADES = [
 function openUpgradeChoice() {
     if (state !== "playing") return;
     state = "upgrade";
+    setMusicDuck(0.4);
     keys.clear();
     chargeHeld = false;
     upgradeChoices.replaceChildren();
@@ -926,7 +1059,7 @@ function openUpgradeChoice() {
             upgrade.apply();
             runLevelLabel.textContent = `LEVEL ${runLevel}`;
             upgradeOverlay.classList.add("hidden");
-            playsound(760, 0.12);
+            playSfx("upgrade");
             if (runXP >= xpForNextLevel) {
                 runXP -= xpForNextLevel;
                 runLevel++;
@@ -935,6 +1068,7 @@ function openUpgradeChoice() {
                 openUpgradeChoice();
             } else {
                 state = "playing";
+                setMusicDuck(1);
                 lastFrame = performance.now();
             }
             updateHUD();
@@ -960,9 +1094,19 @@ function defeatEnemy(enemy) {
     enemy.defeated = true;
     enemy.health = 0;
     kills++;
-    awardRunXP(enemy.boss ? 10 : enemy.tier === 2 ? 3 : 1);
+    killStreak++;
+    killStreakTimer = 4.5;
+    const streakBonus = killStreak % 5 === 0 ? 2 : 0;
+    awardRunXP((enemy.boss ? 10 : enemy.tier === 2 ? 3 : 1) + streakBonus);
+
+    if (!enemy.boss && killStreak % 5 === 0 && bladePickups.length < 100) {
+        bladePickups.push({ x: enemy.x, y: enemy.y, angle: random(0, Math.PI * 2) });
+        showToast(`KILL STREAK x${killStreak} · BLADE CACHE`);
+        playSfx("upgrade");
+    }
 
     if (enemy.boss) {
+        setMusicDuck(1);
         showToast("CHAMPION DEFEATED · LOOT DROPPED");
         for (let i = 0; i < 4; i++) {
             bladePickups.push({
@@ -989,7 +1133,7 @@ function defeatEnemy(enemy) {
 
     const enemyColor = enemy.spriteType === "robot" ? "#ffc766" : "#ff5687";
     createParticles(enemy.x, enemy.y, enemy.boss ? 36 : 14, enemyColor);
-    playsound(enemy.boss ? 120 : 360, enemy.boss ? 0.25 : 0.08);
+    playSfx(enemy.boss ? "death" : "enemyDown");
 }
 
 //yaha monster banaunga 
@@ -1047,6 +1191,7 @@ function spawnEnemy(){
     spriteType,
     knives: enemyKnifeCount,
     knifeAngle: random(0, Math.PI * 2),
+    bladeClashCooldown: 0,
     radius: tier === 2 ? random(12, 16) : random(9, 14),
      speed: (tier === 2 ? random(38, 48) : variant === "runner" ? random(58, 68) : variant === "brute" ? random(23, 29) : random(30, 40))
      + Math.min(currentWave * 0.7, 10),
@@ -1090,8 +1235,9 @@ function spawnBoss() {
     });
 
     bossHealth.classList.remove("hidden");
+    setMusicDuck(1.2);
     showToast(`${bossNames[bossType]} INCOMING`);
-    playsound(140, 0.28);
+    playSfx("boss");
 }
 
 function spawnBladePickup() {
@@ -1137,7 +1283,7 @@ function updatePowerups(dt) {
             powerups.splice(i, 1);
             showToast("BLADE FRENZY · 8 SECONDS");
             createParticles(powerup.x, powerup.y, 16, "#ffc766");
-            playsound(880, 0.12);
+            playSfx("upgrade");
         }
     }
 }
@@ -1163,7 +1309,7 @@ function updateMedKits(dt) {
 
             createParticles(medKit.x, medKit.y, 12, "#71ff9b");
             showToast("+35 HEALTH");
-            playsound(700, 0.08);
+            playSfx("heal");
         }
     }
 }
@@ -1257,18 +1403,14 @@ function updatePlayer(dt) {
         const pickup = bladePickups[i];
 
         if (distance(player, pickup) < player.radius + 17 * player.pickupRadius) {
-            knives.push ({
-                angle: random(0, Math.PI * 2),
-                radius: 42,
-                damage: 1,
-                clashStrength: Math.floor(random(3,5)),
-                hitCooldowns: new Map()
-            });
+            knives.push(createOrbitBlade());
 
             bladePickups.splice(i, 1);
             showToast("+1 Blade");
             playSfx("pickup", 0.6);
-            playsound(760, 0.08);
+            createParticles(player.x, player.y, 12, player.bladeColor || "#ffc766");
+            showSkillBurst(player.x, player.y, player.bladeColor || "#ffc766", 44);
+            screenShake = Math.max(screenShake, 2.2);
         }
     }
 }
@@ -1279,7 +1421,7 @@ function damagePlayer(amount) {
     player.health -= amount;
     damageCooldown = 0.75;
     createParticles(player.x, player.y, 6, "#ff5687");
-    playsound(180, 0.08);
+    playSfx("damage");
 
     if (player.health <= 0) {
         player.health = 0;
@@ -1435,119 +1577,83 @@ function updateCamera() {
 // chaku
 
 function updateKnives(dt) {
-
     if (knives.length === 0) return;
 
-   const orbitSpeed = player.spinBoost > 0 ? 4.8 : 2.8;
-   knives[0].angle += dt * orbitSpeed;
-
-   for (let i = 0; i < knives.length; i++) {
-    const knife = knives[i];
-    knife.angle = knives[0].angle + (Math.PI*2*i) / knives.length;
-        
+    knives[0].angle += dt * (player.spinBoost > 0 ? 4.8 : 2.8);
+    for (let i = 0; i < knives.length; i++) {
+        const knife = knives[i];
+        knife.angle = knives[0].angle + (Math.PI * 2 * i) / knives.length;
         knife.x = player.x + Math.cos(knife.angle) * knife.radius;
         knife.y = player.y + Math.sin(knife.angle) * knife.radius;
 
         const rodAngle = knife.angle + Math.PI / 1.75;
-
         const startX = knife.x + Math.sin(rodAngle) * 20;
-        const StartY = knife.y - Math.cos(rodAngle) * 20;
-
+        const startY = knife.y - Math.cos(rodAngle) * 20;
         const endX = knife.x - Math.sin(rodAngle) * 20;
         const endY = knife.y + Math.cos(rodAngle) * 20;
 
         for (const enemy of enemies) {
             if (enemy.health <= 0) continue;
-            const id = enemy;
-
-            const cooldown = knife.hitCooldowns.get(id) || 0;
-
-            if(cooldown > 0) {
-                knife.hitCooldowns.set(id, cooldown - dt);
+            const cooldown = knife.hitCooldowns.get(enemy) || 0;
+            if (cooldown > 0) {
+                knife.hitCooldowns.set(enemy, Math.max(0, cooldown - dt));
                 continue;
             }
 
-let clashOccured = false;
+            let blockedByEnemyBlade = false;
+            if (enemy.tier === 2 && enemy.knives > 0) {
+                for (let j = 0; j < enemy.knives; j++) {
+                    const enemyAngle = enemy.knifeAngle + (Math.PI * 2 * j) / enemy.knives;
+                    const orbitRadius = enemy.radius + 18;
+                    const enemyKnifeX = enemy.x + Math.cos(enemyAngle) * orbitRadius;
+                    const enemyKnifeY = enemy.y + Math.sin(enemyAngle) * orbitRadius;
+                    const enemyRodAngle = enemyAngle + Math.PI / 1.75;
+                    const enemyStartX = enemyKnifeX + Math.sin(enemyRodAngle) * 11;
+                    const enemyStartY = enemyKnifeY - Math.cos(enemyRodAngle) * 11;
+                    const enemyEndX = enemyKnifeX - Math.sin(enemyRodAngle) * 11;
+                    const enemyEndY = enemyKnifeY + Math.cos(enemyRodAngle) * 11;
 
-if (enemy.tier === 2 && enemy.knives > 0) {
-    for (let j = 0; j < enemy.knives; j++) {
-        const enemyAngle = 
-        enemy.knifeAngle + (Math.PI*2*j) / enemy.knives;
+                    if (!bladeSegmentTouch(startX, startY, endX, endY, enemyStartX, enemyStartY, enemyEndX, enemyEndY, 6)) continue;
+                    blockedByEnemyBlade = true;
 
-        const orbitRadius = enemy.radius +18;
-        const enemyKnifeX = 
-        enemy.x + Math.cos(enemyAngle)* orbitRadius;
-        const enemyKnifeY = 
-        enemy.y + Math.sin(enemyAngle) * orbitRadius;
-        const bladeAngle = enemyAngle + Math.PI / 1.75;
+                    if (enemy.bladeClashCooldown <= 0) {
+                        enemy.knives--;
+                        enemy.bladeClashCooldown = 0.48;
+                        knife.clashStrength--;
+                        knife.hitCooldowns.set(enemy, 0.48);
+                        createParticles(enemyKnifeX, enemyKnifeY, 9, "#c98aff");
+                        playSfx("clash");
+                        showCombatText(enemyKnifeX, enemyKnifeY - 15, "CLASH", "#d7b5ff", 12);
+                        screenShake = Math.max(screenShake, 1.3);
 
-        const enemyStartX =
-        enemyKnifeX + Math.sin(bladeAngle) * 11;
-        const enemyStartY =
-        enemyKnifeY - Math.cos(bladeAngle)*11;
-        const enemyEndX = 
-        enemyKnifeX - Math.sin(bladeAngle)*11;
-        const enemyEndY =
-        enemyKnifeY + Math.cos(bladeAngle) *11;
-
-        if (
-            bladeSegmentTouch(
-                startX, StartY, endX, endY,
-                enemyStartX, enemyStartY,
-                enemyEndX, enemyEndY,
-                6
-            )
-        ) {
-            enemy.knives--;
-            knife.clashStrength--;
-            knife.hitCooldowns.set(id, 0.3);
-            clashOccured = true;
-
-            createParticles(enemyKnifeX, enemyKnifeY, 5, "#c98aff");
-            playSfx("clash", 0.32);
-
-            if (knife.clashStrength <= 0) {
-                knife.broken = true;
-                createParticles(knife.x, knife.y, 7, "#55f1e2");
+                        if (knife.clashStrength <= 0) {
+                            knife.broken = true;
+                            createParticles(knife.x, knife.y, 14, player.bladeColor || "#55f1e2");
+                            showCombatText(knife.x, knife.y - 22, "BLADE SHATTERED", "#ff9a9a", 11);
+                        } else {
+                            showCombatText(knife.x, knife.y - 22, `${knife.clashStrength} GUARD LEFT`, "#9df3eb", 10);
+                        }
+                    }
+                    break;
+                }
             }
-            break;
-        }
-    }
-}
-if (clashOccured) {
-    if (knife.broken) break;
-    continue;
-}
 
-// chaku ki collision ka radius
-          if ( 
-            enemy.health > 0 &&
-            distanceToSegment(
-                enemy.x,
-                enemy.y,
-                startX,
-                StartY,
-                endX,
-                endY,
-            )< enemy.radius +3
-          ){
-            dealRawDamage(enemy, knife.damage);
-            knife.hitCooldowns.set(id, 0.3);
-
-            createParticles(enemy.x, enemy.y, 7, enemy.spriteType === "robot" ? "#ffc766" : "#ff5687");
-            playSfx("hit", 0.28);
-          }
+            if (blockedByEnemyBlade || knife.broken) continue;
+            if (distanceToSegment(enemy.x, enemy.y, startX, startY, endX, endY) < enemy.radius + 4) {
+                dealRawDamage(enemy, knife.damage);
+                knife.hitCooldowns.set(enemy, 0.34);
+                createParticles(enemy.x, enemy.y, 8, enemy.spriteType === "robot" ? "#ffc766" : "#ff5687");
+                playSfx("hit");
+                screenShake = Math.max(screenShake, 0.7);
+            }
         }
     }
 
     knives = knives.filter(knife => !knife.broken);
     enemies = enemies.filter(enemy => enemy.health > 0);
-
     for (const knife of knives) {
         for (const enemy of knife.hitCooldowns.keys()) {
-            if (!enemies.includes(enemy)) {
-                knife.hitCooldowns.delete(enemy);
-            }
+            if (!enemies.includes(enemy)) knife.hitCooldowns.delete(enemy);
         }
     }
 }
@@ -1558,6 +1664,7 @@ function updateEnemies(dt) {
     for (const enemy of enemies) {
         if (state !== "playing") return;
         if (enemy.health <= 0) continue;
+        enemy.bladeClashCooldown = Math.max(0, (enemy.bladeClashCooldown || 0) - dt);
 
         if (enemy.tier === 2) {
             enemy.knifeAngle += dt * 2;
@@ -1685,6 +1792,7 @@ function updateHUD() {
     waveCount.textContent = currentWave;
     const activeBuffs = [];
     if (player.spinBoost > 0) activeBuffs.push(`BLADE FRENZY · ${Math.ceil(player.spinBoost)}s`);
+    if (killStreak >= 2 && killStreakTimer > 0) activeBuffs.push(`STREAK x${killStreak} · ${Math.ceil(killStreakTimer)}s`);
     buffStatus.textContent = activeBuffs.join(" · ");
     buffStatus.classList.toggle("active", activeBuffs.length > 0);
     specialAttackButton.querySelector("span").textContent = specialCooldown > 0
@@ -1735,11 +1843,15 @@ function update(dt) {
     if (state !== "playing") return;
 
     elapsed += dt;
+    if (killStreakTimer > 0) {
+        killStreakTimer = Math.max(0, killStreakTimer - dt);
+        if (killStreakTimer === 0) killStreak = 0;
+    }
     const nextWave = Math.floor(elapsed / 30) + 1;
     if (nextWave > currentWave) {
         currentWave = nextWave;
         showToast(`WAVE ${currentWave} · THE SWARM GROWS`);
-        playsound(600, 0.12);
+        playSfx("wave");
         if (currentWave >= 4 && (currentWave - 1) % 3 === 0 && bossWaveNumber < currentWave) {
             bossWaveNumber = currentWave;
             spawnBoss();
@@ -1882,7 +1994,12 @@ function drawKnifeSprite(x, y, angle, size, glow = "#55f1e2", style = "standard"
 function drawKnives() {
     for (const knife of knives) {
         const size = player.bladeStyle === "heavy" ? 40 : 34;
-        drawKnifeSprite(knife.x, knife.y, knife.angle, size, player.bladeColor || KITS[selectedStyle].color, player.bladeStyle);
+        const guardGlow = knife.clashStrength <= 1
+            ? "#ff8179"
+            : knife.clashStrength === 2
+                ? "#ffd166"
+                : player.bladeColor || KITS[selectedStyle].color;
+        drawKnifeSprite(knife.x, knife.y, knife.angle, size, guardGlow, player.bladeStyle);
     }
 }
 

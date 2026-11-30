@@ -290,6 +290,19 @@ button {
     font-weight: 900;
 }
 
+.menu-title {
+    margin: 2px 0 0;
+    color: #f3f8ff;
+    font-family: "Barlow Condensed", sans-serif;
+    font-size: clamp(56px, 11vw, 84px);
+    font-weight: 900;
+    letter-spacing: .11em;
+    line-height: .95;
+    text-shadow: 0 0 34px rgba(85, 241, 226, .18);
+}
+.menu-title span { color: var(--cyan); }
+.menu-tagline { margin: 7px 0 14px; color: var(--cyan); font: 10px "DM Mono", monospace; letter-spacing: .18em; }
+
 .intro-copy {
     color: #a1afc4;
     font-size: 13px;
@@ -750,7 +763,8 @@ button {
     .game-shell{
         padding: 0;
     }
-    .topbar { height: 38px; padding: 0 max(9px, env(safe-area-inset-right)) 0 max(9px, env(safe-area-inset-left)); }
+    .topbar { height: 38px; padding: 0 max(9px, env(safe-area-inset-right)) 0 max(9px, env(safe-area-inset-left)); gap: 5px; }
+    .sound-toggle { padding: 6px 7px; font-size: 8px; white-space: nowrap; }
     .topbar-note {
         display: none;
     }
