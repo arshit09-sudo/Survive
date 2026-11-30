@@ -646,16 +646,24 @@ button {
     z-index: 2;
     bottom: max(20px, env(safe-area-inset-bottom));
     left: max(20px, env(safe-area-inset-left));
-    display: none;
+    display: block;
     width: 120px;
     height: 120px;
+    opacity: 0.68;
     touch-action: none;
     user-select: none;
+    cursor: grab;
+    transition: opacity 140ms ease;
+}
+
+.move-stick:hover,
+.move-stick:active {
+    opacity: 1;
 }
 
 @media (pointer: coarse) {
     .move-stick {
-        display: block;
+        opacity: 0.88;
     }
 }
 

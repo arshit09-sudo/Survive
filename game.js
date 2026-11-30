@@ -71,7 +71,7 @@ SPRITES.zombie.src = "assets/enemy-zombie.png";
 SPRITES.robot.src = "assets/enemy-robot.png";
 SPRITES.knife.src = "assets/knife.png";
 
-const SFX_COOLDOWN_MS = { throw: 90, charge: 120, hit: 100, clash: 180, pickup: 130, enemyDown: 110, damage: 350 };
+const SFX_COOLDOWN_MS = { throw: 90, charge: 120, hit: 160, clash: 320, pickup: 130, enemyDown: 180, damage: 350 };
 const sfxLastPlayed = Object.create(null);
 
 // idea : will add a drop that will boost knife rotating speed
@@ -341,7 +341,7 @@ function playTone(startHz, endHz, duration, volume, type = "sine", lowpass = 160
         filter.type = "lowpass";
         filter.frequency.setValueAtTime(lowpass, start);
         gain.gain.setValueAtTime(0.0001, start);
-        gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume), start + Math.min(0.018, duration * 0.22));
+        gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, Math.min(0.045, volume * 1.8)), start + Math.min(0.018, duration * 0.22));
         gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
         oscillator.connect(filter);
         filter.connect(gain);
@@ -425,11 +425,14 @@ function tickMusic() {
         const chord = MUSIC_CHORDS[Math.floor(musicStep / 8) % MUSIC_CHORDS.length];
         if (musicEnabled) {
             if (stepInBar === 0) {
-                for (const note of chord.pad) scheduleMusicTone(note, nextMusicStepAt, MUSIC_STEP_SECONDS * 7.7, 0.018, "sine", 720);
-                scheduleMusicTone(chord.pad[0] / 2, nextMusicStepAt, MUSIC_STEP_SECONDS * 3.6, 0.035, "triangle", 230);
+                for (const note of chord.pad) scheduleMusicTone(note, nextMusicStepAt, MUSIC_STEP_SECONDS * 7.7, 0.026, "sine", 720);
+                scheduleMusicTone(chord.pad[0] / 2, nextMusicStepAt, MUSIC_STEP_SECONDS * 3.6, 0.05, "triangle", 230);
+            }
+            if (stepInBar === 0 || stepInBar === 4) {
+                scheduleMusicTone(58, nextMusicStepAt, 0.14, 0.022, "sine", 150);
             }
             if (stepInBar % 2 === 0) {
-                scheduleMusicTone(chord.notes[stepInBar / 2], nextMusicStepAt, 0.46, 0.012, "sine", 1500);
+                scheduleMusicTone(chord.notes[stepInBar / 2], nextMusicStepAt, 0.46, 0.018, "sine", 1500);
             }
         }
         nextMusicStepAt += MUSIC_STEP_SECONDS;
@@ -446,7 +449,7 @@ function startMusic() {
             musicMaster.gain.value = 0;
             musicMaster.connect(audio.destination);
         }
-    musicMaster.gain.setTargetAtTime(0.32 * musicDuck, audio.currentTime, 0.5);
+        musicMaster.gain.setTargetAtTime(0.45 * musicDuck, audio.currentTime, 0.5);
         if (musicTimer === null) {
             musicStep = 0;
             nextMusicStepAt = audio.currentTime + 0.1;
@@ -459,7 +462,7 @@ function startMusic() {
 
 function setMusicDuck(amount) {
     musicDuck = amount;
-    if (musicMaster && audioContext) musicMaster.gain.setTargetAtTime(musicEnabled ? 0.32 * amount : 0, audioContext.currentTime, 0.25);
+    if (musicMaster && audioContext) musicMaster.gain.setTargetAtTime(musicEnabled ? 0.45 * amount : 0, audioContext.currentTime, 0.25);
 }
 
 soundButton.addEventListener("click", () => {
