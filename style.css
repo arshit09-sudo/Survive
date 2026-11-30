@@ -667,6 +667,45 @@ button {
     }
 }
 
+.touch-sprint-button {
+    position: absolute;
+    z-index: 3;
+    right: max(18px, env(safe-area-inset-right));
+    bottom: calc(max(18px, env(safe-area-inset-bottom)) + 82px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-width: 86px;
+    min-height: 34px;
+    padding: 5px 9px;
+    border: 1px solid rgba(85, 241, 226, 0.38);
+    border-radius: 18px;
+    background: rgba(8, 16, 28, 0.68);
+    color: var(--text);
+    cursor: pointer;
+    font: 800 9px "DM Mono", monospace;
+    letter-spacing: 0.04em;
+    touch-action: none;
+    user-select: none;
+    backdrop-filter: blur(5px);
+}
+
+.touch-sprint-button small {
+    color: var(--muted);
+    font-size: 7px;
+}
+
+.touch-sprint-button.active {
+    border-color: var(--cyan);
+    background: rgba(30, 125, 131, 0.78);
+    box-shadow: 0 0 18px rgba(85, 241, 226, 0.28);
+}
+
+@media (pointer: coarse) {
+    .touch-sprint-button { display: inline-flex; }
+}
+
 .move-stick-ring {
     position: absolute;
     inset: 0;
@@ -809,6 +848,13 @@ button {
         right: max(10px, env(safe-area-inset-right));
         bottom: max(12px, env(safe-area-inset-bottom));
         gap: 5px;
+    }
+    .touch-sprint-button {
+        display: inline-flex;
+        right: max(10px, env(safe-area-inset-right));
+        bottom: calc(max(12px, env(safe-area-inset-bottom)) + 68px);
+        min-width: 78px;
+        min-height: 32px;
     }
     .combat-button {
         width: 58px;

@@ -50,6 +50,7 @@ const moveStickKnob = document.getElementById("moveStickKnob");
 const normalAttackButton = document.getElementById("normalAttackButton");
 const chargeAttackButton = document.getElementById("chargeAttackButton");
 const specialAttackButton = document.getElementById("specialAttackButton");
+const touchSprintButton = document.getElementById("touchSprintButton");
 const upgradeOverlay = document.getElementById("upgradeOverlay");
 const upgradeChoices = document.getElementById("upgradeChoices");
 const runLevelLabel = document.getElementById("runLevel");
@@ -151,6 +152,8 @@ let hasAimInput = false;
 let touchMoveX = 0;
 let touchMoveY = 0;
 let touchStickPointer = null;
+let touchSprintPointer = null;
+let touchSprintHeld = false;
 let chargeHeld = false;
 let chargeStartedAt = 0;
 let chargeProgress = 0;
@@ -639,7 +642,7 @@ async function refreshLeaderboard() {
 function createOrbitBlade(angle = random(0, Math.PI * 2)) {
     return {
         angle,
-        radius: 42,
+        radius: player ? player.orbitRadius : 42,
         damage: 1,
         clashStrength: 3,
         hitCooldowns: new Map()
@@ -654,6 +657,7 @@ function resetGame() {
         x: worldWidth / 2,
         y: worldHeight / 2,
         radius: 12,
+        orbitRadius: 42,
         bladeColor: kit.color,
         bladeStyle: "standard",
         projectileBonus: 0,
@@ -703,6 +707,7 @@ function resetGame() {
     hasAimInput = false;
     touchMoveX = 0;
     touchMoveY = 0;
+    clearTouchSprint();
     keys.clear();
 
     for (let i = 0; i < kit.blades; i++) {
@@ -744,6 +749,7 @@ function pauseGame() {
     chargeProgress = 0;
     touchMoveX = 0;
     touchMoveY = 0;
+    clearTouchSprint();
     pauseOverlay.classList.remove("hidden");
 }
 
@@ -761,6 +767,7 @@ function returnToMenu() {
     state = "menu";
     setMusicDuck(0.12);
     keys.clear();
+    clearTouchSprint();
 
     pauseOverlay.classList.add("hidden");
     gameOverOverlay.classList.add("hidden");
@@ -849,6 +856,7 @@ window.addEventListener("blur", () => {
     keys.clear();
     touchMoveX = 0;
     touchMoveY = 0;
+    clearTouchSprint();
     chargeHeld = false;
     moveStickKnob.style.transform = "translate(0, 0)";
  
@@ -899,6 +907,11 @@ function fireKnife(charged = false, heldSeconds = 0, special = false) {
     const dy = target.y - player.y;
     const length = Math.hypot(dx, dy) || 1;
     const power = charged ? Math.min(1, heldSeconds / 1.2) : 0;
+    const baseDamage = charged
+        ? 32 + Math.floor(power * 14)
+        : special
+            ? 30
+            : 24;
     const aimAngle = Math.atan2(dy, dx);
     let selectedKnifeIndex = 0;
     let smallestAngleDifference = Infinity;
@@ -929,7 +942,7 @@ function fireKnife(charged = false, heldSeconds = 0, special = false) {
         vx: (dx / length) * (charged ? 690 : special ? 590 : 560),
         vy: (dy / length) * (charged ? 690 : special ? 590 : 560),
         radius: charged ? 10 : 8,
-        damage: orbitKnife.damage + (charged ? 10 + Math.floor(power * 8) : special ? 15 : 8) + (player.projectileBonus || 0),
+        damage: orbitKnife.damage + baseDamage + (player.projectileBonus || 0),
         life: special ? 2.8 : charged ? 1.5 : 1.3,
         charged,
         special,
@@ -980,6 +993,33 @@ chargeAttackButton.addEventListener("pointerdown", event => {
 });
 chargeAttackButton.addEventListener("pointerup", releaseChargeAttack);
 chargeAttackButton.addEventListener("pointercancel", releaseChargeAttack);
+
+function clearTouchSprint() {
+    touchSprintPointer = null;
+    touchSprintHeld = false;
+    touchSprintButton.classList.remove("active");
+    touchSprintButton.setAttribute("aria-pressed", "false");
+    if (player) player.sprintLocked = false;
+}
+
+touchSprintButton.addEventListener("pointerdown", event => {
+    if (state !== "playing") return;
+    event.preventDefault();
+    touchSprintPointer = event.pointerId;
+    touchSprintButton.setPointerCapture(event.pointerId);
+    touchSprintHeld = true;
+    touchSprintButton.classList.add("active");
+    touchSprintButton.setAttribute("aria-pressed", "true");
+});
+
+function releaseTouchSprint(event) {
+    if (event.pointerId !== touchSprintPointer) return;
+    clearTouchSprint();
+}
+
+touchSprintButton.addEventListener("pointerup", releaseTouchSprint);
+touchSprintButton.addEventListener("pointercancel", releaseTouchSprint);
+touchSprintButton.addEventListener("lostpointercapture", releaseTouchSprint);
 
 function setMoveStick(event) {
     const rect = moveStick.getBoundingClientRect();
@@ -1037,7 +1077,7 @@ const RUN_UPGRADES = [
     { title: "RAZOR EDGE", detail: "+1 orbit damage and +4 thrown blade damage", apply: () => { knives.forEach(knife => knife.damage += 1); player.projectileBonus = (player.projectileBonus || 0) + 4; } },
     { title: "QUICK DRAW", detail: "Throw blades 18% faster", apply: () => player.attackRate *= 0.82 },
     { title: "HARDENED CORE", detail: "+25 max health, heal 25, and grow larger", apply: () => { player.maxHealth += 25; player.health = Math.min(player.maxHealth, player.health + 25); player.radius += 1.5; } },
-    { title: "BLADE MAGNET", detail: "Orbiting blades reach farther from you", apply: () => knives.forEach(knife => knife.radius += 7) },
+    { title: "BLADE MAGNET", detail: "All orbiting blades move farther away", apply: () => { player.orbitRadius += 7; knives.forEach(knife => knife.radius = player.orbitRadius); } },
     { title: "FIELD CACHE", detail: "Add two fresh blades to your orbit", apply: () => { for (let i = 0; i < 2; i++) knives.push(createOrbitBlade()); } },
     { title: "RICOCHET ROUTE", detail: "Q can chain through two more enemies", apply: () => player.ricochetBounces += 2 },
     { title: "WIDE CLEAVER", detail: "Change blade shape and power up all three throws", apply: () => { player.bladeStyle = "heavy"; player.projectileBonus += 5; knives.forEach(knife => knife.damage += 1); } },
@@ -1359,7 +1399,7 @@ function updatePlayer(dt) {
     const isMoving = length > 0;
     const aim = getAimWorld();
     player.aimAngle = Math.atan2(aim.y - player.y, aim.x - player.x);
-    const shiftHeld = keys.has("shift");
+    const shiftHeld = keys.has("shift") || touchSprintHeld;
     const isSprinting = shiftHeld && isMoving && player.stamina >0 && !player.sprintLocked;
     player.isSprinting = isSprinting;
 
